@@ -29,6 +29,7 @@ static track_t trk[NPART];
 
 /* ------------------------------------------------------------ the host --- */
 static uint32_t vage;
+static int32_t outr[CTL];
 static int32_t vlast[NVOICE];
 
 static voice_t *voice_start(track_t *t, const engine_t *e, uint32_t note, uint32_t vel)
@@ -92,8 +93,10 @@ static int32_t env_tick(const preset_t *pr, voice_t *v)
 
 static void block(track_t *t, const engine_t *e, const preset_t *pr, int32_t *out)
 {
-    uint32_t k;
+    static int32_t one[CTL];
+    uint32_t k, i;
     memset(out, 0, CTL * sizeof *out);
+    memset(outr, 0, sizeof outr);
     for (k = 0; k < NVOICE; k++) {
         voice_t *v = &t->v[k];
         vmod_t m;
@@ -112,8 +115,15 @@ static void block(track_t *t, const engine_t *e, const preset_t *pr, int32_t *ou
         m.amp1 = a * v->vel / 127;
         m.envq15 = a;
         m.shape = 64 << 8;
+        m.cutoff = pr->fenv * 256 * a / 32767;          /* ENV -> FILTER: AMT 63 = +63 steps at the envelope's top */
+        m.inc = base + (uint32_t)((int32_t)(base >> 12) * v->fine);
         vlast[k] = m.amp1;
-        e->render(t, v, out, CTL, &m);
+        memset(one, 0, sizeof one);
+        e->render(t, v, one, CTL, &m);
+        for (i = 0; i < CTL; i++) {                     /* pan: even voices a little left, odd a little right */
+            out[i] += one[i] * (v->note & 1 ? 80 : 120) / 100;
+            outr[i] += one[i] * (v->note & 1 ? 120 : 80) / 100;
+        }
     }
 }
 
@@ -135,29 +145,38 @@ static void wav_header(FILE *f, uint32_t frames)
     fwrite(&data, 4, 1, f);
 }
 
-/* the loop: 128 BPM, 8 bars; a four-note dub chord (root, minor third, seventh, ninth: the fifth left out, the
- * third and the ninth an octave up, OPEN) on the offbeat 8ths, an extra hit on the 3/16 of every second bar,
- * the root walking C C Eb F; gate one 16th */
+/* a scene: the chord (semitones above the root, -1 ends), the lowest root, the root walking over the bars, the
+ * delay (16ths, feedback, its low-pass in Hz, send), the pump, the chord tones' detune (1/4096: ~0.4 ct) */
+typedef struct {
+    int8_t chord[7];
+    uint8_t root, d16;
+    float fb, tone, send, pump;
+    int32_t fine;
+} scene_t;
+static int no_kick;
+static const int8_t WALK[4] = {0, 0, 3, 5};
 #define BPM 128
 #define BARS 8
-static const int8_t CHORD[4] = {0, 3 + 12, 10, 14 + 12};
-static const int8_t ROOTS[4] = {48, 48, 51, 53};
 
-static void render_loop(const engine_t *e, const preset_t *pr, const char *path, int32_t *peak_out, double *dc_out)
+/* 8 bars at 128 BPM: the chord on the offbeat 8ths and on the 3/16 of every second bar, gate one 16th; a kick on
+ * the quarters, the pump ducking the chords after it */
+static void render_loop(const engine_t *e, const preset_t *pr, const scene_t *sc, const char *path, int32_t *peak_out,
+                        double *dc_out)
 {
     track_t *t = &trk[0];
     FILE *f = fopen(path, "wb");
     uint32_t spb16 = (uint32_t)(FS * 60.0 / BPM / 4.0 + 0.5);
-    uint32_t total = spb16 * 16u * BARS + FS * 2u, frames = 0, s = 0, b, i, k;
+    uint32_t total = spb16 * 16u * BARS + FS * 2u, frames = 0, s = 0, i, k, nc;
     int32_t out[CTL], peak = 0;
-    double dc = 0, send = pr->fx[2] ? (pr->fx[2] - 1) / 127.0 : 0.0;
-    /* ping-pong delay, 3/16, filtered and saturated feedback */
+    double dc = 0;
     static float dl[FS * 2], dr[FS * 2];
-    uint32_t dlen = spb16 * 3u, dw = 0;
+    uint32_t dlen = spb16 * sc->d16, dw = 0;
     float lp_l = 0, lp_r = 0, hp_l = 0, hp_r = 0, kph = 0;
-    float tc = expf(-2.f * 3.14159265f * 2400.f / FS), hc = expf(-2.f * 3.14159265f * 150.f / FS);
-    voice_t *held[4] = {0};
+    float tc = expf(-2.f * 3.14159265f * sc->tone / FS), hc = expf(-2.f * 3.14159265f * 140.f / FS);
+    voice_t *held[7] = {0};
     uint32_t kick_t = 1u << 30;
+    for (nc = 0; nc < 7u && sc->chord[nc] >= 0; nc++)
+        ;
     memset(t, 0, sizeof *t);
     memset(dl, 0, sizeof dl);
     memset(dr, 0, sizeof dr);
@@ -165,38 +184,39 @@ static void render_loop(const engine_t *e, const preset_t *pr, const char *path,
     for (k = 0; k < 8u; k++)
         t->p[P_E0 + k] = pr->e[k];
     wav_header(f, total);
-    for (b = 0; frames < total; b++) {
-        /* events at this block's start */
-        for (i = 0; i < CTL; i++, s++) {
+    while (frames < total) {
+        for (i = 0; i < CTL; i++, s++) {             /* the events in this block, at its start */
             uint32_t step = s / spb16, bar = step / 16u, in16 = step % 16u;
             if (s % spb16 || bar >= BARS)
                 continue;
             if (in16 % 4u == 0)
-                kick_t = s;
-            if (held[0] && in16 % 1u == 0)
-                for (k = 0; k < 4u; k++)
-                    if (held[k] && held[k]->active && held[k]->gate) {
-                        held[k]->gate = 0;
-                        held[k]->stage = 3;
-                    }
-            if (in16 % 4u == 2u || (bar % 2u == 1u && in16 == 3u)) {
-                uint32_t vel = in16 == 3u ? 90u : 120u;
-                for (k = 0; k < 4u; k++)
-                    held[k] = voice_start(t, e, (uint32_t)(ROOTS[bar % 4u] + CHORD[k]), vel);
-            } else {
-                memset(held, 0, sizeof held);
-            }
+                kick_t = no_kick ? 1u << 30 : s;
+            for (k = 0; k < nc; k++)
+                if (held[k] && held[k]->active && held[k]->gate) {
+                    held[k]->gate = 0;
+                    held[k]->stage = 3;
+                }
+            memset(held, 0, sizeof held);
+            if (in16 % 4u == 2u || (bar % 2u == 1u && in16 == 3u))
+                for (k = 0; k < nc; k++) {
+                    held[k] = voice_start(t, e, (uint32_t)(sc->root + WALK[bar % 4u] + sc->chord[k]), in16 == 3u ? 90u : 120u);
+                    held[k]->fine = k & 1 ? sc->fine : -sc->fine;
+                }
         }
         s -= CTL;
         block(t, e, pr, out);
         for (i = 0; i < CTL && frames < total; i++, s++, frames++) {
-            float dry = out[i] / 65536.f, yl, yr, wl, wr, kick = 0, l, r;
+            float st = (float)(s - kick_t) / FS, duck = 1.f, kick = 0, yl, yr, wl, wr, l, r, dryl, dryr;
             uint32_t ri = (dw + FS * 2u - dlen) % (FS * 2u);
             int16_t o[2];
             int32_t a = out[i] < 0 ? -out[i] : out[i];
             if (a > peak)
                 peak = a;
             dc += out[i];
+            if (s >= kick_t)
+                duck = 1.f - sc->pump * 0.9f * expf(-st / 0.11f);
+            dryl = out[i] / 98304.f * duck;
+            dryr = outr[i] / 98304.f * duck;
             yl = dl[ri];
             yr = dr[ri];
             lp_l = yl + (lp_l - yl) * tc;
@@ -205,18 +225,17 @@ static void render_loop(const engine_t *e, const preset_t *pr, const char *path,
             hp_r = lp_r + (hp_r - lp_r) * hc;
             wl = lp_l - hp_l;
             wr = lp_r - hp_r;
-            dl[dw] = tanhf(dry * (float)send + 0.62f * wr);
-            dr[dw] = tanhf(0.62f * wl);
+            dl[dw] = tanhf((dryl + dryr) * 0.5f * sc->send + sc->fb * wr);
+            dr[dw] = tanhf(sc->fb * wl);
             dw = (dw + 1u) % (FS * 2u);
-            if (s >= kick_t && s - kick_t < FS / 2u) {
-                float tt = (float)(s - kick_t) / FS;
-                kph += (45.f + 110.f * expf(-tt * 30.f)) / FS;
-                kick = sinf(2.f * 3.14159265f * kph) * expf(-tt * 9.f) * 0.7f;
+            if (s >= kick_t && st < 0.4f) {
+                kph += (45.f + 110.f * expf(-st * 30.f)) / FS;
+                kick = sinf(2.f * 3.14159265f * kph) * expf(-st * 9.f) * 0.7f;
             } else {
                 kph = 0;
             }
-            l = tanhf(dry * 0.9f + wl * 0.7f + kick);
-            r = tanhf(dry * 0.9f + wr * 0.7f + kick);
+            l = tanhf(dryl + wl * 0.8f + kick);
+            r = tanhf(dryr + wr * 0.8f + kick);
             o[0] = (int16_t)(l * 32000.f);
             o[1] = (int16_t)(r * 32000.f);
             fwrite(o, 2, 2, f);
@@ -251,6 +270,15 @@ static double bench(const engine_t *e, const preset_t *pr)
     return (double)(clock() - c0) / CLOCKS_PER_SEC * 1e9 / (20000.0 * CTL * 8.0);
 }
 
+/* per preset: PHREAK as Christian played it in the prototype (m11 close from C2, 3/8 delay); the others m9 from C3 */
+static const scene_t SCENES[] = {
+    {{0, 3, 7, 10, 14, 17, -1}, 36, 6, 0.62f, 2300.f, 0.35f, 0.4f, 7},
+    {{0, 3, 7, 10, 14, -1, -1}, 48, 3, 0.68f, 2300.f, 0.40f, 0.4f, 10},
+    {{0, 3, 7, 10, 14, 17, -1}, 48, 6, 0.78f, 1800.f, 0.60f, 0.4f, 14},
+    {{0, 5, 10, 15, -1, -1, -1}, 48, 2, 0.55f, 3000.f, 0.30f, 0.3f, 6},
+    {{0, 7, 12, -1, -1, -1, -1}, 36, 3, 0.80f, 3300.f, 0.50f, 0.5f, 24},
+};
+
 int main(int argc, char **argv)
 {
     const char *dir = argc > 1 ? argv[1] : "build/stab";
@@ -265,9 +293,20 @@ int main(int argc, char **argv)
         for (char *c = path + strlen(dir); *c; c++)
             if (*c == ' ')
                 *c = '_';
-        render_loop(&ENG_STAB, &ENG_STAB.presets[j], path, &peak, &dc);
+        render_loop(&ENG_STAB, &ENG_STAB.presets[j], &SCENES[j], path, &peak, &dc);
         printf("%-10s peak %6d (%.2f of VOICE_FS x 4)  dc %8.1f  -> %s\n", ENG_STAB.presets[j].name, peak,
                peak / (4.0 * VOICE_FS), dc, path);
+    }
+    {   /* A/B against the browser prototype (tests/stab_proto_ab.js renders the same): PHREAK, no kick, no pump */
+        char path[256];
+        int32_t peak;
+        double dc;
+        scene_t ab = SCENES[0];
+        ab.pump = 0;
+        no_kick = 1;
+        snprintf(path, sizeof path, "%s/ab_firmware_PHREAK.wav", dir);
+        render_loop(&ENG_STAB, &ENG_STAB.presets[0], &ab, path, &peak, &dc);
+        no_kick = 0;
     }
     printf("cpu: STAB %.1f ns / voice-sample, PHASE+FOLD %.1f ns (host, -O2)\n", bench(&ENG_STAB, &ENG_STAB.presets[0]),
            bench(&ENG_PHASE, &ph));
