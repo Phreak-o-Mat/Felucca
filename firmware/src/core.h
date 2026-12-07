@@ -35,9 +35,15 @@
 #if FELUCCA_ADPCM && !FELUCCA_SLICE
 #error "FELUCCA_ADPCM needs FELUCCA_SLICE (ADPCM is engine 14, after SLICE)"
 #endif
-#define NENGINES (13 + FELUCCA_SLICE + FELUCCA_ADPCM)   /* SLICE (13), then ADPCM (14): the other engines keep their
-                                                         * numbers */
+#ifndef FELUCCA_STAB
+#define FELUCCA_STAB 1           /* the STAB and CMPLX engines (eng_stab.c, eng_cmplx.c), after SLICE and ADPCM;
+                                  * FELUCCA_STAB=0 builds without them */
+#endif
+#define NENGINES (13 + FELUCCA_SLICE + FELUCCA_ADPCM + 2 * FELUCCA_STAB)   /* SLICE (13), then ADPCM (14), then STAB,
+                                                         * CMPLX: the other engines keep their numbers */
 #define ENGI_ADPCM 14u
+#define ENGI_STAB (13u + FELUCCA_SLICE + FELUCCA_ADPCM)   /* STAB, then CMPLX (ENGI_STAB + 1): their numbers follow the
+                                                           * build's SLICE and ADPCM */
 #define ENGI_DIGITAL 1u          /* reserved without FELUCCA_FM4: never selectable (eng_ok), its sounds load as FM6 */
 #define NENG_SHOWN (NENGINES - !FELUCCA_FM4)   /* the engines one can pick: PRESETS, the EDIT layer, the editor,
                                                 * in the display order of engines.c ENGINE_ORDER */

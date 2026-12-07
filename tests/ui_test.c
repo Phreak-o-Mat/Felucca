@@ -1434,7 +1434,11 @@ static int test_categories(void)
     memset(&favorites, 0, sizeof favorites);
     memset(up_bank, 0, sizeof up_bank);
     for (e = 0; e < NENGINES; e++) {
-        const char *c = PRESET_CAT[e];
+        const char *c = e < NELEM(PRESET_CAT) ? PRESET_CAT[e] : 0;
+#if FELUCCA_STAB
+        if (e >= ENGI_STAB && e < ENGI_STAB + 2u)
+            c = PRESET_CAT_STAB[e - ENGI_STAB];
+#endif
         if (!eng_ok(e) || e == ENGI_DIGITAL) continue;    /* (DIGITAL: FELUCCA_FM4 builds only, its sounds no category) */
         ok &= str_len(c) == ENGINES[e]->npresets;
         for (k = 0; k < ENGINES[e]->npresets; k++)
@@ -1514,7 +1518,11 @@ static int test_categories(void)
         ok &= !set_later.on;                               /* idle: written */
         turn(EN_K4, -2);
         turn(EN_K3, -1);
-        ok2 = set_later.on && list_mode() == m0;
+        {   /* (KNOB 3 re-arms the write only on a sound that has a favourite bit: STAB / CMPLX have none, their pending
+             * write went out idle, as it should) */
+            uint8_t fm;
+            ok2 = (set_later.on || !fav_bit(TSEL->eng_req, TSEL->preset, &fm)) && list_mode() == m0;
+        }
         go_page(GR_FX);                                    /* the page left: written at once */
         frame();
         ok2 &= !set_later.on;
@@ -4128,7 +4136,7 @@ static int test_quick_layers(void)
     }
     btn_up(B_EDIT); frame();
     bad += check("  the first 13 engines in PRESETS order have their white keys from F3 (ADPCM, the 14th, only with ENG; never DIGITAL)",
-                 ok && a == LY_INIT && LY_INIT == NENG_SHOWN - FELUCCA_ADPCM);
+                 ok && a == LY_INIT && LY_INIT == NENG_SHOWN - FELUCCA_ADPCM - 2 * FELUCCA_STAB);
     set_engine_of(TSEL, 0);
     lay_combo(B_EDIT, white(eng_rank(3))); key_up(white(eng_rank(3))); frame();
     turn(EN_K2, 1);
@@ -5120,12 +5128,16 @@ static int test_fm4_retired(void)
     }
     bad += check("PRESETS KNOB 2: the engines in order, DIGITAL skipped, back to the first",
                  seen == all && TSEL->eng_req == 0u && eng_step(0, 1) == ENGI_FM6 && eng_step(ENGI_FM6, 1) == 2u &&
-                 eng_step(ENGI_FM6, -1) == 0u && eng_step(0, -1) == (FELUCCA_ADPCM ? ENGI_ADPCM : ENGI_DRUM));
+                 eng_step(ENGI_FM6, -1) == 0u &&
+                 eng_step(0, -1) == (FELUCCA_STAB ? ENGI_STAB + 1u : FELUCCA_ADPCM ? ENGI_ADPCM : ENGI_DRUM));
     {   /* the display order (engines.c ENGINE_ORDER): every engine one can pick once; the PRESETS list follows it */
         static const char *const ORDER[] = {"ANALOG", "FM6", "PHASE", "LOFI", "SAMPLE", "VOICE", "TRIO", "WHEEL", "GRAIN",
                                             "PHYS", "NOISE", "SLICE", "DRUM",
 #if FELUCCA_ADPCM
                                             "ADPCM",
+#endif
+#if FELUCCA_STAB
+                                            "STAB", "CMPLX",
 #endif
         };
         uint32_t last = 0xFFu, r = 0, n = 0;

@@ -38,10 +38,21 @@ static const char *const PRESET_CAT[16] = {
     "LLBBKKPD",                  /* 14 ADPCM: SQUARE LEAD, PULSE LEAD, SAW BASS, SUB BASS, SOFT SINE, ORGAN, ECHO PAD,
                                   * NOISE HAT */
 };
+#if FELUCCA_STAB
+/* STAB and CMPLX: their numbers follow the build's SLICE and ADPCM (core.h ENGI_STAB), so not in the table above */
+static const char *const PRESET_CAT_STAB[2] = {
+    "KKPKF",                     /* STAB: PHREAK, FACHWERK, DUB CHRD, METAL, KAPUTT */
+    "LBBKUP",                    /* CMPLX: RAW FM, SQR BASS, 259 FOLD, CHEBY, RING BELL, DETUNE */
+};
+#endif
 static uint32_t preset_cat(uint32_t e, uint32_t k)    /* factory preset k of engine e */
 {
     static const char L[] = "?BLPUKDFO";               /* (a letter's index is its CAT_*) */
     const char *s = e < NELEM(PRESET_CAT) && PRESET_CAT[e] ? PRESET_CAT[e] : "";
+#if FELUCCA_STAB
+    if (e >= ENGI_STAB && e < ENGI_STAB + 2u)
+        s = PRESET_CAT_STAB[e - ENGI_STAB];
+#endif
     uint32_t i, c;
     for (i = 0; i < k && s[i]; i++)
         ;
