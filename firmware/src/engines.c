@@ -80,6 +80,7 @@ static const engine_t *const ENGINES[NENGINES] = {
 #if FELUCCA_STAB
     &ENG_STAB,                   /* ENGI_STAB (FELUCCA_STAB=0 builds without it and CMPLX) */
     &ENG_CMPLX,                  /* ENGI_STAB + 1 */
+    &ENG_TDRUM,                  /* ENGI_TDRUM (ENGI_STAB + 2) */
 #endif
 };
 
@@ -145,7 +146,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     14,                          /* ADPCM (1.8): last, so the EDIT layer's white keys keep the 13 above (ui_layer.c LY_ENG_KEYS) */
 #endif
 #if FELUCCA_STAB
-    ENGI_STAB, ENGI_STAB + 1,    /* STAB CMPLX: after the keyed ones too (PRESETS and its ENG knob reach them) */
+    ENGI_STAB, ENGI_STAB + 1, ENGI_TDRUM,   /* STAB CMPLX TDRUM: after the keyed ones too (PRESETS and its ENG knob) */
 #endif
 };
 

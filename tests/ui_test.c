@@ -1436,7 +1436,7 @@ static int test_categories(void)
     for (e = 0; e < NENGINES; e++) {
         const char *c = e < NELEM(PRESET_CAT) ? PRESET_CAT[e] : 0;
 #if FELUCCA_STAB
-        if (e >= ENGI_STAB && e < ENGI_STAB + 2u)
+        if (e >= ENGI_STAB && e < ENGI_STAB + 3u)
             c = PRESET_CAT_STAB[e - ENGI_STAB];
 #endif
         if (!eng_ok(e) || e == ENGI_DIGITAL) continue;    /* (DIGITAL: FELUCCA_FM4 builds only, its sounds no category) */
@@ -4136,7 +4136,7 @@ static int test_quick_layers(void)
     }
     btn_up(B_EDIT); frame();
     bad += check("  the first 13 engines in PRESETS order have their white keys from F3 (ADPCM, the 14th, only with ENG; never DIGITAL)",
-                 ok && a == LY_INIT && LY_INIT == NENG_SHOWN - FELUCCA_ADPCM - 2 * FELUCCA_STAB);
+                 ok && a == LY_INIT && LY_INIT == NENG_SHOWN - FELUCCA_ADPCM - 3 * FELUCCA_STAB);
     set_engine_of(TSEL, 0);
     lay_combo(B_EDIT, white(eng_rank(3))); key_up(white(eng_rank(3))); frame();
     turn(EN_K2, 1);
@@ -5129,7 +5129,7 @@ static int test_fm4_retired(void)
     bad += check("PRESETS KNOB 2: the engines in order, DIGITAL skipped, back to the first",
                  seen == all && TSEL->eng_req == 0u && eng_step(0, 1) == ENGI_FM6 && eng_step(ENGI_FM6, 1) == 2u &&
                  eng_step(ENGI_FM6, -1) == 0u &&
-                 eng_step(0, -1) == (FELUCCA_STAB ? ENGI_STAB + 1u : FELUCCA_ADPCM ? ENGI_ADPCM : ENGI_DRUM));
+                 eng_step(0, -1) == (FELUCCA_STAB ? ENGI_TDRUM : FELUCCA_ADPCM ? ENGI_ADPCM : ENGI_DRUM));
     {   /* the display order (engines.c ENGINE_ORDER): every engine one can pick once; the PRESETS list follows it */
         static const char *const ORDER[] = {"ANALOG", "FM6", "PHASE", "LOFI", "SAMPLE", "VOICE", "TRIO", "WHEEL", "GRAIN",
                                             "PHYS", "NOISE", "SLICE", "DRUM",
@@ -5137,7 +5137,7 @@ static int test_fm4_retired(void)
                                             "ADPCM",
 #endif
 #if FELUCCA_STAB
-                                            "STAB", "CMPLX",
+                                            "STAB", "CMPLX", "TDRUM",
 #endif
         };
         uint32_t last = 0xFFu, r = 0, n = 0;
@@ -9795,11 +9795,14 @@ static int test_edit_quick_actions(void)
     for (i = 0; i < NENGINES; i++) {
         trk[0].eng_req = (uint8_t)i;
         n = eqa_count(&trk[0]);
-        ok &= i == ENGI_DRUM ? n == NLANE : n == 0u;
-        ok &= !eqa_of(&trk[0], i == ENGI_DRUM ? NLANE : 0u);
+        {
+            int dr = i == ENGI_DRUM || (FELUCCA_STAB && i == ENGI_TDRUM);   /* (TDRUM: DRUM's lanes) */
+            ok &= dr ? n == NLANE : n == 0u;
+            ok &= !eqa_of(&trk[0], dr ? NLANE : 0u);
+        }
     }
     ui_power_on();
-    bad += check("1.4.1 EDIT quick actions: DRUM 8 (black keys 1..8), every other engine none", ok);
+    bad += check("1.4.1 EDIT quick actions: DRUM 8 (black keys 1..8; TDRUM too), every other engine none", ok);
 
     /* DRUM (T4): EDIT held, a black key toggles its lane's mute (SET, latched); LEDs lit = sounding, dark = muted */
     ui_power_on();

@@ -75,7 +75,7 @@ static const page_t *ly_page(uint32_t l) { return l == LAYER_SCL ? &LY_SCL : l =
 #define LY_OPEN 2u                     /* ui.ly_t0: the map opened (no tap any more) */
 #define LY_COMBO 4u                    /* .. by a combo */
 #define LY_DEAD 8u                     /* .. pressed where there is no layer: does nothing */
-#define LY_ENG_KEYS ((uint32_t)(NENG_SHOWN - FELUCCA_ADPCM - 2 * FELUCCA_STAB))   /* EDIT: white keys for the engines before ADPCM (1.8: last
+#define LY_ENG_KEYS ((uint32_t)(NENG_SHOWN - FELUCCA_ADPCM - 3 * FELUCCA_STAB))   /* EDIT: white keys for the engines before ADPCM (1.8: last
                                         * in engines.c ENGINE_ORDER, picked with PRESETS' ENG knob), so INIT and CLEAN INIT
                                         * stay where they were: 13 engines from F3, INIT E5 (14 and F5 with FELUCCA_FM4) */
 #define LY_INIT LY_ENG_KEYS            /* .. INIT, the white key after them */
@@ -575,6 +575,9 @@ static const eqa_t EQA_DRUM[NLANE] = {EQA_LANE(0), EQA_LANE(1), EQA_LANE(2), EQA
     EQA_LANE(6), EQA_LANE(7)};
 static const eqa_set_t EQA[] = {
     {ENGI_DRUM, NLANE, EQA_DRUM},
+#if FELUCCA_STAB
+    {ENGI_TDRUM, NLANE, EQA_DRUM},
+#endif
 };
 typedef char eqa_fits[NLANE <= 11 ? 1 : -1];       /* (11 black keys) */
 

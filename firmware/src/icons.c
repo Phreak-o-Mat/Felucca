@@ -257,6 +257,7 @@ static uint32_t engine_icon(const char *name)
         {"ADPCM", ICON_SAMPLE},               /* (short sampled waves) */
         {"STAB", ICON_PHASE},                 /* (phase modulation) */
         {"CMPLX", ICON_TRIO},                 /* (three oscillators) */
+        {"TDRUM", ICON_DRUM},
     };
     uint32_t i;
     for (i = 0; i < sizeof M / sizeof M[0]; i++)

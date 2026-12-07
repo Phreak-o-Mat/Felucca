@@ -430,7 +430,7 @@ static uint32_t layer_btn(void);
 static int page_visible(uint32_t i)
 {
     if (PAGES[i].scope == SC_TRACK && PAGES[i].id[0] >= P_LN0 && PAGES[i].id[0] <= P_LN7)
-        return TSEL->eng_req % NENGINES == ENGI_DRUM;
+        return TSEL->eng_req % NENGINES == ENGI_DRUM || (FELUCCA_STAB && TSEL->eng_req % NENGINES == ENGI_TDRUM);
     if (PAGES[i].id[0] == P_FTYPE)                    /* FILTER (1.5, #104): ANALOG's */
         return ENGINES[TSEL->eng_req % NENGINES] == &ENG_ANALOG;
     if (PAGES[i].graph >= GR_FMOP && PAGES[i].graph <= GR_FMENV)
@@ -1437,7 +1437,7 @@ static void clean_engine_of(track_t *t)
             t->p[i] = TP[i].def;
     for (i = 0; i < 8u; i++)
         t->p[P_E0 + i] = e->edit[i].def;
-    if (ei == ENGI_DRUM && e->npresets) {
+    if ((ei == ENGI_DRUM || (FELUCCA_STAB && ei == ENGI_TDRUM)) && e->npresets) {
         t->p[P_ATK] = e->presets[0].env[0];
         t->p[P_DEC] = e->presets[0].env[1];
         t->p[P_SUS] = e->presets[0].env[2];

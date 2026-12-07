@@ -87,10 +87,14 @@ static const int8_t DRUM_GM[47][2] = {
 };
 /* the drum of a note (DVT_*, or a model kit's lane: DV_KTYPE) and its semitones; KICK picks the kick; a model kit
  * plays its own piece on the note's lane */
-static uint32_t drum_gm(const int16_t *p, uint32_t note, int32_t *st)
+static uint32_t drum_gm(const int16_t *p, uint32_t note, int32_t *st, int td)
 {
     uint32_t n = note >= 35u && note <= 81u ? note : 36u + (note + 120u - 36u) % 12u, t = (uint32_t)DRUM_GM[n - 35u][0];
-    uint32_t kit = drum_kit_plays(p[P_E0]);           /* STD, the model kits */
+    uint32_t kit = td ? DK_STD : drum_kit_plays(p[P_E0]);   /* STD, the model kits; TDRUM: STD, the PUNCH kick */
+    if (td) {
+        *st = DRUM_GM[n - 35u][1];
+        return t;
+    }
     *st = DRUM_GM[n - 35u][1];
     if (kit >= DK_80)
         return DV_KTYPE(kit - DK_80 + 1u, DV_TYPE_LANE[t]);
@@ -111,9 +115,15 @@ static uint32_t drum_lane(uint32_t note)
 }
 
 /* KIT's swaps of lanes 6..8 (1 TOM -> CONGA, 2 RIM -> CLAVE, 4 BELL -> CYM) */
+#if FELUCCA_STAB
+/* TDRUM (the techno kit, below): DRUM's lanes and grid, STD's drums, its eight values per instrument */
+static int drum_td(const track_t *t) { return t->engine == ENGI_TDRUM || t->eng_req == ENGI_TDRUM; }
+#else
+static int drum_td(const track_t *t) { (void)t; return 0; }
+#endif
 static uint32_t drum_swaps(const track_t *t)
 {
-    uint32_t kit = drum_kit_plays(t->p[P_E0]);
+    uint32_t kit = drum_td(t) ? DK_STD : drum_kit_plays(t->p[P_E0]);
     return kit >= DK_80 ? DK_SWAP[kit - DK_80] : 0u;
 }
 
@@ -216,7 +226,7 @@ static void drum_note_on(track_t *t, voice_t *v)
     int32_t st;
     if (!K || i >= NVOICE)
         return;
-    role = drum_gm(t->p, v->note, &st);
+    role = drum_gm(t->p, v->note, &st, drum_td(t));
     lane = drum_lane(v->note);
     L = &K[(uint32_t)v->s[0] & (DV_NLANE - 1u)];
     if (L->owner == i + 1u)                              /* this voice played another lane: it stops there */
@@ -262,7 +272,8 @@ static void drum_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
     const int16_t *p = t->p;
     drum_lane_t *L = drum_lane_of(t, v);
     dv_param_t k;
-    int32_t y[CTL], mb[CTL], acc = clamp(p[P_E5] * v->vel * 4, 0, 65536), drv = p[P_E7], g = 0, mk = 0;   /* acc Q16 */
+    int td = drum_td(t);
+    int32_t y[CTL], mb[CTL], acc = clamp((td ? 100 : p[P_E5]) * v->vel * 4, 0, 65536), drv = td ? 0 : p[P_E7], g = 0, mk = 0;   /* acc Q16 */
     int32_t lv = clamp(p[P_LN0 + ((uint32_t)v->s[0] & (DV_NLANE - 1u))], 0, 127);
     uint32_t i, r;
     vmod_t ml;                                           /* (only its amplitude ramp is read: voice_amp) */
@@ -279,11 +290,38 @@ static void drum_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
         n = CTL;
     r = L->role;
     dv_default(&k, r);                                   /* the knobs move every lane from its design (64) */
+    if (td) {                                            /* TDRUM: each value moves one instrument from its design */
+        k.accent = (uint8_t)clamp(acc >> 9, 0, 127);
+        k.tune = (int16_t)(L->st * 16);
+        switch (r) {
+        case DVT_PUNCH:                                  /* BD TUNE (+-12 semitones) DECY ATCK (the sweep and the click) DRV */
+            k.tune = (int16_t)(k.tune + p[P_E0] * 3);
+            k.decay = (uint8_t)clamp(k.decay + p[P_E1] - 64, 0, 127);
+            k.tone = (uint8_t)clamp(k.tone + p[P_E2] - 64, 0, 127);
+            k.accent = (uint8_t)clamp(k.accent + (p[P_E2] - 64) / 2, 0, 127);
+            k.extra = (uint8_t)clamp(k.extra + p[P_E3] - 64, 0, 127);
+            break;
+        case DVT_SNARE:                                  /* SD SNAPPY */
+            k.extra = (uint8_t)clamp(k.extra + p[P_E4] - 64, 0, 127);
+            break;
+        case DVT_HATC:                                   /* CH DECY, HAT TONE */
+            k.decay = (uint8_t)clamp(k.decay + p[P_E5] - 64, 0, 127);
+            k.tone = (uint8_t)clamp(k.tone + p[P_E7] - 64, 0, 127);
+            break;
+        case DVT_HATO:                                   /* OH DECY, HAT TONE */
+            k.decay = (uint8_t)clamp(k.decay + p[P_E6] - 64, 0, 127);
+            k.tone = (uint8_t)clamp(k.tone + p[P_E7] - 64, 0, 127);
+            break;
+        default:
+            break;
+        }
+    } else {
     k.decay = (uint8_t)clamp(k.decay + p[P_E3] - 64, 0, 127);
     k.tone = (uint8_t)clamp(k.tone + p[P_E2] - 64, 0, 127);
     k.extra = (uint8_t)clamp(k.extra + p[P_E4] - 64, 0, 127);
     k.accent = (uint8_t)clamp(acc >> 9, 0, 127);         /* (Q16 -> 0..127) */
     k.tune = (int16_t)(L->st * 16 + (p[P_E1] - 64) * 3);   /* +-12 semitones */
+    }
     if (((const uint32_t *)&k)[0] != ((const uint32_t *)&L->key)[0] ||
         ((const uint32_t *)&k)[1] != ((const uint32_t *)&L->key)[1]) {
         dv_setup(&L->c, &k);                             /* (a parameter moved) */
@@ -348,3 +386,42 @@ static const engine_t ENG_DRUM = {
     .keys = drum_keys,
     .mem = sizeof(drum_lane_t) * DV_NLANE,
 };
+
+#if FELUCCA_STAB
+/* TDRUM: DRUM's eight lanes, its grid and LANES levels, Felucca's own (STD) drums with the PUNCH kick, and eight
+ * values that each move one instrument from its design (64; BD TUNE 0): the kick's TUNE, DECAY, ATTACK (its pitch
+ * sweep and click) and DRIVE, the snare's SNAPPY, the closed and the open hat's DECAY and the hats' TONE. The other
+ * lanes (clap, tom, rim, bell) play as designed. Accent 100 (velocity scales it), no DRV: the kick has its own */
+static const preset_t TDRUM_PRESETS[] = {
+    /* name, {BD TUNE, BD DECY, BD ATCK, BD DRV, SD SNAP, CH DECY, OH DECY, HAT TONE}, {A D S R}, fenv, mono */
+    {"TECHNO", {-6, 72, 70, 76, 60, 44, 70, 70}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 12), PAT(12)},
+    {"HARD", {-2, 60, 92, 110, 80, 30, 56, 84}, {0, 100, 127, 100}, 0, 0, FX(10, 0, 0, 8), PAT(12)},
+    {"DUB", {-9, 88, 50, 64, 48, 52, 96, 54}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 25, 30), PAT(12)},
+    {"TIGHT", {0, 52, 80, 80, 70, 24, 40, 76}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 6), PAT(12)},
+};
+
+static const engine_t ENG_TDRUM = {
+    .name = "TDRUM",
+    .page_title = {"KICK", "SD HAT"},
+    .edit = {
+        {"BD TUN", F_BIPCT, -64, 63, 0, 0, 0},
+        {"BD DEC", F_PCT, 0, 127, 64, 0, 0},
+        {"BD ATK", F_PCT, 0, 127, 64, 0, 0},
+        {"BD DRV", F_PCT, 0, 127, 64, 0, 0},
+        {"SD SNP", F_PCT, 0, 127, 64, 0, 0},
+        {"CH DEC", F_PCT, 0, 127, 64, 0, 0},
+        {"OH DEC", F_PCT, 0, 127, 64, 0, 0},
+        {"HT TON", F_PCT, 0, 127, 64, 0, 0},
+    },
+    .presets = TDRUM_PRESETS,
+    .npresets = NELEM(TDRUM_PRESETS),
+    .note_on = drum_note_on,
+    .render = drum_render,
+    .amp = drum_amp,
+    .knob = {P_E1, P_E2, P_E5, P_E6},
+    .poly = DV_NLANE,
+    .oneshot = 1,
+    .keys = drum_keys,
+    .mem = sizeof(drum_lane_t) * DV_NLANE,
+};
+#endif

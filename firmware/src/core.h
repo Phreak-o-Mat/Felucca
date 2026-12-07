@@ -36,12 +36,13 @@
 #error "FELUCCA_ADPCM needs FELUCCA_SLICE (ADPCM is engine 14, after SLICE)"
 #endif
 #ifndef FELUCCA_STAB
-#define FELUCCA_STAB 1           /* the STAB and CMPLX engines (eng_stab.c, eng_cmplx.c), after SLICE and ADPCM;
-                                  * FELUCCA_STAB=0 builds without them */
+#define FELUCCA_STAB 1           /* the STAB, CMPLX and TDRUM engines (eng_stab.c, eng_cmplx.c, eng_drum.c), after SLICE
+                                  * and ADPCM; FELUCCA_STAB=0 builds without them */
 #endif
-#define NENGINES (13 + FELUCCA_SLICE + FELUCCA_ADPCM + 2 * FELUCCA_STAB)   /* SLICE (13), then ADPCM (14), then STAB,
-                                                         * CMPLX: the other engines keep their numbers */
+#define NENGINES (13 + FELUCCA_SLICE + FELUCCA_ADPCM + 3 * FELUCCA_STAB)   /* SLICE (13), then ADPCM (14), then STAB,
+                                                         * CMPLX, TDRUM: the other engines keep their numbers */
 #define ENGI_ADPCM 14u
+#define ENGI_TDRUM (ENGI_STAB + 2u)   /* TDRUM: the techno kit (eng_drum.c), DRUM's lanes and grid */
 #define ENGI_STAB (13u + FELUCCA_SLICE + FELUCCA_ADPCM)   /* STAB, then CMPLX (ENGI_STAB + 1): their numbers follow the
                                                            * build's SLICE and ADPCM */
 #define ENGI_DIGITAL 1u          /* reserved without FELUCCA_FM4: never selectable (eng_ok), its sounds load as FM6 */
