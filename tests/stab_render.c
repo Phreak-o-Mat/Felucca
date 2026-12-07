@@ -26,6 +26,7 @@ static track_t trk[NPART];
 #include "../firmware/engines/src/dsp.c"
 #include "../firmware/engines/src/eng_phase.c"
 #include "../firmware/src/eng_stab.c"
+#include "../firmware/src/eng_cmplx.c"
 
 /* ------------------------------------------------------------ the host --- */
 static uint32_t vage;
@@ -152,6 +153,7 @@ typedef struct {
     uint8_t root, d16;
     float fb, tone, send, pump;
     int32_t fine;
+    uint8_t pat;                 /* 0: the chord on the offbeats; 1: a rolling 16th bass line, off the kick */
 } scene_t;
 static int no_kick;
 static const int8_t WALK[4] = {0, 0, 3, 5};
@@ -197,9 +199,10 @@ static void render_loop(const engine_t *e, const preset_t *pr, const scene_t *sc
                     held[k]->stage = 3;
                 }
             memset(held, 0, sizeof held);
-            if (in16 % 4u == 2u || (bar % 2u == 1u && in16 == 3u))
+            if (sc->pat ? in16 % 4u != 0u : (in16 % 4u == 2u || (bar % 2u == 1u && in16 == 3u)))
                 for (k = 0; k < nc; k++) {
-                    held[k] = voice_start(t, e, (uint32_t)(sc->root + WALK[bar % 4u] + sc->chord[k]), in16 == 3u ? 90u : 120u);
+                    held[k] = voice_start(t, e, (uint32_t)(sc->root + WALK[bar % 4u] + sc->chord[k]),
+                                          sc->pat ? (in16 % 4u == 2u ? 120u : 85u) : in16 == 3u ? 90u : 120u);
                     held[k]->fine = k & 1 ? sc->fine : -sc->fine;
                 }
         }
@@ -279,6 +282,15 @@ static const scene_t SCENES[] = {
     {{0, 7, 12, -1, -1, -1, -1}, 36, 3, 0.80f, 3300.f, 0.50f, 0.5f, 24},
 };
 
+static const scene_t CMPLX_SCENES[] = {
+    {{0, -1, -1, -1, -1, -1, -1}, 36, 3, 0.45f, 2500.f, 0.25f, 0.4f, 0, 1},
+    {{0, -1, -1, -1, -1, -1, -1}, 36, 3, 0.30f, 2000.f, 0.00f, 0.5f, 0, 1},
+    {{0, -1, -1, -1, -1, -1, -1}, 36, 3, 0.45f, 2500.f, 0.20f, 0.4f, 0, 1},
+    {{0, 3, 10, 14, -1, -1, -1}, 48, 6, 0.60f, 2300.f, 0.30f, 0.4f, 8, 0},
+    {{0, 7, -1, -1, -1, -1, -1}, 60, 3, 0.65f, 3000.f, 0.40f, 0.3f, 0, 0},
+    {{0, 3, 7, 10, -1, -1, -1}, 48, 6, 0.60f, 2300.f, 0.30f, 0.4f, 6, 0},
+};
+
 int main(int argc, char **argv)
 {
     const char *dir = argc > 1 ? argv[1] : "build/stab";
@@ -297,6 +309,18 @@ int main(int argc, char **argv)
         printf("%-10s peak %6d (%.2f of VOICE_FS x 4)  dc %8.1f  -> %s\n", ENG_STAB.presets[j].name, peak,
                peak / (4.0 * VOICE_FS), dc, path);
     }
+    for (j = 0; j < ENG_CMPLX.npresets; j++) {
+        char path[256];
+        int32_t peak;
+        double dc;
+        snprintf(path, sizeof path, "%s/cmplx_%u_%s.wav", dir, j, ENG_CMPLX.presets[j].name);
+        for (char *c = path + strlen(dir); *c; c++)
+            if (*c == ' ')
+                *c = '_';
+        render_loop(&ENG_CMPLX, &ENG_CMPLX.presets[j], &CMPLX_SCENES[j], path, &peak, &dc);
+        printf("%-10s peak %6d (%.2f of VOICE_FS x 4)  dc %8.1f  -> %s\n", ENG_CMPLX.presets[j].name, peak,
+               peak / (4.0 * VOICE_FS), dc, path);
+    }
     {   /* A/B against the browser prototype (tests/stab_proto_ab.js renders the same): PHREAK, no kick, no pump */
         char path[256];
         int32_t peak;
@@ -308,7 +332,7 @@ int main(int argc, char **argv)
         render_loop(&ENG_STAB, &ENG_STAB.presets[0], &ab, path, &peak, &dc);
         no_kick = 0;
     }
-    printf("cpu: STAB %.1f ns / voice-sample, PHASE+FOLD %.1f ns (host, -O2)\n", bench(&ENG_STAB, &ENG_STAB.presets[0]),
-           bench(&ENG_PHASE, &ph));
+    printf("cpu: STAB %.1f ns / voice-sample, CMPLX %.1f ns, PHASE+FOLD %.1f ns (host, -O2)\n", bench(&ENG_STAB, &ENG_STAB.presets[0]),
+           bench(&ENG_CMPLX, &ENG_CMPLX.presets[3]), bench(&ENG_PHASE, &ph));
     return 0;
 }
