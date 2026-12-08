@@ -31,7 +31,7 @@ static const uint16_t CMPLX_OCT_Q8[] = {128, 256, 512, 1024};
 /* inc x q8 / 256, held below 2^32 */
 static inline uint32_t cmplx_mul_inc(uint32_t inc, uint32_t q8)
 {
-    if ((inc >> 8) > 0xFFFFFFFFu / q8)
+    if (((inc >> 16) * q8) >> 24)                     /* (inc >> 8) x q8 would pass 2^32 (q8 <= 2048): no divide */
         return 0xFFFFFFFFu;
     return (inc >> 8) * q8;
 }
@@ -63,14 +63,17 @@ static inline int32_t cmplx_trifold(int32_t x, int32_t g)
 /* Chebyshev morph of x (Q15): n = 1 + 4 x amt / 64 between T1 (x itself) and T5 */
 static inline int32_t cmplx_cheby(int32_t x, int32_t amt)
 {
-    int32_t t[6], n = amt >> 4, fr = (amt & 15) << 11, k;          /* amt 0..63: T(1 + n) .. T(2 + n) */
-    t[0] = 32767;
-    t[1] = x;
-    for (k = 2; k <= 5; k++)
-        t[k] = clamp(2 * mulq15(x, t[k - 1]) - t[k - 2], -32767, 32767);
+    int32_t n = amt >> 4, fr = (amt & 15) << 11, a, b, t2, t3, t4, t5;   /* amt 0..63: T(1 + n) .. T(2 + n) */
+    /* T(k + 1) = 2 x T(k) - T(k - 1), written out: no loop in the per-sample code (pi32v2 counts it as nested) */
+    t2 = clamp(2 * mulq15(x, x) - 32767, -32767, 32767);
+    t3 = clamp(2 * mulq15(x, t2) - x, -32767, 32767);
+    t4 = clamp(2 * mulq15(x, t3) - t2, -32767, 32767);
+    t5 = clamp(2 * mulq15(x, t4) - t3, -32767, 32767);
     if (n >= 4)
-        return t[5];
-    return t[1 + n] + mulq15(t[2 + n] - t[1 + n], fr);
+        return t5;
+    a = n == 0 ? x : n == 1 ? t2 : n == 2 ? t3 : t4;
+    b = n == 0 ? t2 : n == 1 ? t3 : n == 2 ? t4 : t5;
+    return a + mulq15(b - a, fr);
 }
 
 static void cmplx_note_on(track_t *t, voice_t *v)
@@ -95,21 +98,21 @@ static void cmplx_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
 
     /* DETUNE: both modulators, up by up to 3 % (right) or by up to 6 Hz (left) */
     if (det > 0) {
-        incr += (incr >> 16) * (uint32_t)(det * 1966 / 63);
-        inco += (inco >> 16) * (uint32_t)(det * 1966 / 63);
+        incr += (incr >> 16) * (uint32_t)(det * 31);  /* (1966 / 63: +3 % at 63; no divide) */
+        inco += (inco >> 16) * (uint32_t)(det * 31);
     } else if (det < 0) {
         incr += (uint32_t)(-det) * (6u * CMPLX_HZ / 64u);
         inco += (uint32_t)(-det) * (6u * CMPLX_HZ / 64u);
     }
 
     /* INDEX: its magnitude (Q8 radians, 0 .. 8 rad) plus the host's modulation (64 steps = 8 rad) */
-    idx = (xf < 0 ? -xf : xf) * 2048 / 63 + ((m->cutoff + m->shape - (64 << 8)) >> 3);
+    idx = (((xf < 0 ? -xf : xf) * 65) >> 1) + ((m->cutoff + m->shape - (64 << 8)) >> 3);   /* x 2048 / 63 */
     idx = clamp(idx, 0, 3072);
     k = (idx * CMPLX_PM_K) >> 8;
     pw = 0x80000000u + (uint32_t)(idx > 2048 ? 2048 : idx) * (0x70000000u / 2048u);
 
-    fg = 256 + (fold < 0 ? -fold : 0) * (2048 - 256) / 64;            /* the triangle fold's gain, Q8: 1x .. 8x */
-    ringq = (ring < 0 ? -ring : ring) * 32767 / 64;
+    fg = 256 + (fold < 0 ? -fold : 0) * 28;                          /* (2048 - 256) / 64 */            /* the triangle fold's gain, Q8: 1x .. 8x */
+    ringq = (ring < 0 ? -ring : ring) * 512;                          /* 32768 / 64 */
 
     for (i = 0; i < n; i++) {
         int32_t mr = cmplx_wave(ph1, wave), mo = cmplx_wave(ph2, wave);
