@@ -39,6 +39,8 @@ dv_metal_mix 16
 slicer_track 556
 slice_render 436
 slc_rev 120
+stab_render 142
+cmplx_render 212
 fm1_alnk0_irq 4196
 fm1_timer5_irq 14959
 click_render 30
