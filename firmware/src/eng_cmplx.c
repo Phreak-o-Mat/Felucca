@@ -45,7 +45,7 @@ static inline int32_t cmplx_wave(uint32_t ph, int32_t w)
         return o + (((sn - o) * w) >> 6);
     }
     o = (int32_t)(ph >> 16) - 32768;
-    return sn + (((o - sn) * (w - 64)) / 63);
+    return sn + (((o - sn) * ((w - 64) * 520)) >> 15);   /* (w - 64) / 63 as Q15: no divide per sample */
 }
 
 /* a triangle fold of x (Q15) x gain (Q8): the input as a phase, a quarter turn at full scale and gain 1, read
