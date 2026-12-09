@@ -64,25 +64,32 @@ static voice_t *voice_start(track_t *t, const engine_t *e, uint32_t note, uint32
     return v;
 }
 
-/* A instant, then an exponential decay to S (D: its time), R on release (in blocks, time constants) */
+/* Felucca's envelope (voice.c env_tick, tools/gen_tables.py): A linear over its time, D towards S and R towards 0
+ * exponentially, a value v taking 10000^(v / 127) ms (1 ms .. 10 s) to go 99 % of the way */
+static int32_t env_coef(int32_t v, int lin)
+{
+    double ms = pow(10000.0, v / 127.0);
+    if (lin)
+        return (int32_t)fmax(1.0, (1 << 24) * (double)CTL / (ms * FS / 1000.0));
+    return (int32_t)fmin(65535.0, fmax(1.0, 65536.0 * (1.0 - exp(-CTL / (ms / 1000.0 / 4.6 * FS)))));
+}
 static int32_t env_tick(const preset_t *pr, voice_t *v)
 {
-    int32_t sus = (pr->env[2] << 24) / 127;
-    int32_t dtau = 2 + pr->env[1] * pr->env[1] / 40, rtau = 2 + pr->env[3] * pr->env[3] / 40;
+    int32_t sus = (int32_t)pr->env[2] << 17;
     switch (v->stage) {
     case 1:
-        v->env += 1 << 22;
+        v->env += env_coef(pr->env[0], 1);
         if (v->env >= 1 << 24) {
             v->env = 1 << 24;
             v->stage = 2;
         }
         break;
     case 2:
-        v->env -= (v->env - sus) / dtau;
+        v->env += (int32_t)(((int64_t)(sus - v->env) * env_coef(pr->env[1], 0)) >> 16);
         break;
     case 3:
-        v->env -= v->env / rtau + 1;
-        if (v->env < (1 << 24) / 2000) {
+        v->env -= (int32_t)(((int64_t)v->env * env_coef(pr->env[3], 0)) >> 16);
+        if (v->env < 1 << 12) {
             v->env = 0;
             v->stage = 0;
             v->active = 0;
