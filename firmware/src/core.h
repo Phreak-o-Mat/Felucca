@@ -42,7 +42,12 @@
 #define NENGINES (13 + FELUCCA_SLICE + FELUCCA_ADPCM + 3 * FELUCCA_STAB)   /* SLICE (13), then ADPCM (14), then STAB,
                                                          * CMPLX, TDRUM: the other engines keep their numbers */
 #define ENGI_ADPCM 14u
-#define ENGI_TDRUM (ENGI_STAB + 2u)   /* TDRUM: the techno kit (eng_drum.c), DRUM's lanes and grid */
+#define ENGI_TDRUM (ENGI_STAB + 2u)
+/* a factory preset's track values beyond preset_t (felucca_engine.h, the engines' shared format): the chord keys and
+ * the voices' stereo spread, each stored + 1 (0: the default); STAB and CMPLX have them (eng_stab.c, eng_cmplx.c) */
+typedef struct {
+    uint8_t chrd, voic, sprd;    /* P_CHRD (N_CHRD: 7 = MIN7, 9 = POW), P_VOIC (0 CLOSE, 1 OPEN), P_SPRD */
+} preset_x_t;   /* TDRUM: the techno kit (eng_drum.c), DRUM's lanes and grid */
 #define ENGI_STAB (13u + FELUCCA_SLICE + FELUCCA_ADPCM)   /* STAB, then CMPLX (ENGI_STAB + 1): their numbers follow the
                                                            * build's SLICE and ADPCM */
 #define ENGI_DIGITAL 1u          /* reserved without FELUCCA_FM4: never selectable (eng_ok), its sounds load as FM6 */

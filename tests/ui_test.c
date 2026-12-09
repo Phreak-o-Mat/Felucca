@@ -4462,7 +4462,14 @@ static int test_chord_page(void)
     bad += check("  a key plays the chord, the graph shows it (C), MONO gray", ok && !gates());
     t->p[P_CHRD] = CH_MIN7; t->p[P_VOIC] = VC_BASS;
     apply_preset_to(t, 1);
-    bad += check("  a sound load keeps CHRD and VOIC (SCL settings)", t->p[P_CHRD] == CH_MIN7 && t->p[P_VOIC] == VC_BASS);
+    bad += check("  a sound load brings its CHRD and VOIC (the sound's: here the defaults, OFF CLOSE)",
+                 t->p[P_CHRD] == TP[P_CHRD].def && t->p[P_VOIC] == TP[P_VOIC].def);
+#if FELUCCA_STAB
+    set_engine_of(t, ENGI_STAB); t->engine = t->eng_req;
+    apply_preset_to(t, 1);                                         /* STAB FACHWERK: MIN7 OPEN, SPRD 40 */
+    bad += check("  a STAB preset brings its chord and spread (engines.c preset_x)",
+                 t->p[P_CHRD] == CH_MIN7 && t->p[P_VOIC] == VC_OPEN && t->p[P_SPRD] == 40);
+#endif
     set_engine_of(t, ENGI_DRUM); t->engine = t->eng_req; frame();
     memset(host_screen, 0, sizeof host_screen); ui.force = 1; ui_draw();
     bad += check("  a kit (DRUM): the page says so, MONO gray", chord_kit(t) && screen_gray());

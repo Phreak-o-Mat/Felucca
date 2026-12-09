@@ -1268,12 +1268,13 @@ static void pat_load_ui(track_t *t, uint32_t n)
 
 /* the track's settings, not the sound's: what a sound load (factory or user preset, an engine jump,
  * TOOLS INIT) leaves alone. The mix (LEVEL, PAN, MUTE: the TRACKS faders), the arpeggiator (ARP, ARP 2),
- * the scale and key map (SCL), the pattern parameters (LEN, DIV, SWING, GATE; 1.2: QUANTIZE) and the SLICER
+ * the scale and key map (SCL, but not CHORD: the chord keys load with the sound), the pattern parameters (LEN, DIV, SWING, GATE; 1.2: QUANTIZE) and the SLICER
  * insert, which chops whatever the track plays in time with its sequencer */
 static int param_kept(uint32_t i)
 {
     return i == P_LEVEL || i == P_PAN || i == P_MUTE || (i >= P_AMODE && i <= P_SGATE) ||
-           (i >= P_SLCR && i <= P_SLDEPTH) || i == P_CHRD || i == P_VOIC || i == P_SQNT;
+           (i >= P_SLCR && i <= P_SLDEPTH) || i == P_SQNT;   /* (Phreak-o-Mat: CHRD VOIC are the sound's: a preset,
+                                                              * a user preset too, brings its chord) */
 }
 
 /* a retired preset kept as an alias, so stored preset numbers stay valid: SAMPLE 1, once TRANH, is PIANO
@@ -1382,6 +1383,15 @@ static void apply_preset_to(track_t *t, uint32_t pi)
         const preset_t *pr = &e->presets[pi];
         for (i = 0; i < 4u; i++)
             t->p[P_DIST + i] = (int16_t)(pr->fx[i] ? pr->fx[i] - 1 : FX_DEF[i]);
+    }
+    {   /* the chord keys and the spread some presets play with (engines.c preset_x) */
+        const preset_x_t *x = preset_x(t->eng_req % NENGINES, pi);
+        if (x && x->chrd)
+            t->p[P_CHRD] = (int16_t)(x->chrd - 1);
+        if (x && x->voic)
+            t->p[P_VOIC] = (int16_t)(x->voic - 1);
+        if (x && x->sprd)
+            t->p[P_SPRD] = (int16_t)(x->sprd - 1);
     }
     fm6_track_loaded(t);                              /* FM6: the preset's patch (its SLOT) */
     load_end(t);

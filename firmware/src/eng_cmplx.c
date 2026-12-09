@@ -154,6 +154,11 @@ static const preset_t CMPLX_PRESETS[] = {
     {"DETUNE", {2, 1, -18, 100, -15, 20, 30, 20}, {0, 90, 80, 40}, 10, 0, FX(0, 30, 30, 30), PAT(6)},
 };
 
+/* chords for the two played as chords (CHEBY, DETUNE: MIN7 OPEN, spread); the others single notes (core.h preset_x_t) */
+static const preset_x_t CMPLX_PRESET_X[] = {
+    {0 + 1, 0, 0}, {0 + 1, 0, 0}, {0 + 1, 0, 0}, {7 + 1, 1 + 1, 50 + 1}, {0 + 1, 0, 30 + 1}, {7 + 1, 1 + 1, 60 + 1},
+};
+
 static const engine_t ENG_CMPLX = {
     .name = "CMPLX",
     .page_title = {"OSC", "SHAPE"},

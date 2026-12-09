@@ -130,6 +130,21 @@ static const char *snd_missing(const track_t *t, uint32_t *code)
 /* the order the engines are shown in (PRESETS browsing and its ENG knob, the EDIT layer's keys, the editor's list):
  * engine indices, never DIGITAL's reserved 1 (with FELUCCA_FM4 it follows FM6). The indices stay as they are (the
  * stores and the protocol hold them); only this table orders them */
+/* engine ei's preset pi: its chord and spread (core.h preset_x_t), 0 = none beyond preset_t */
+static const preset_x_t *preset_x(uint32_t ei, uint32_t pi)
+{
+#if FELUCCA_STAB
+    if (ei == ENGI_STAB && pi < NELEM(STAB_PRESET_X))
+        return &STAB_PRESET_X[pi];
+    if (ei == ENGI_STAB + 1u && pi < NELEM(CMPLX_PRESET_X))
+        return &CMPLX_PRESET_X[pi];
+#else
+    (void)ei;
+    (void)pi;
+#endif
+    return 0;
+}
+
 static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     0,                           /* ANALOG */
     12,                          /* FM6 */
