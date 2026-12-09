@@ -873,6 +873,10 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
 #if FELUCCA_ADPCM
                                              168,      /* ADPCM (ORGAN, 1693 instructions / sample at 8 notes) */
 #endif
+#if FELUCCA_STAB
+                                             300, 240, 113,   /* STAB CMPLX (estimates: the host's time per voice against
+                                                               * PHASE's, tests/stab_render.sh), TDRUM as DRUM */
+#endif
 };
 #endif
 

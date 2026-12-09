@@ -286,6 +286,13 @@ static void test_math(void)
     check("PAN clamps to +63", t->p[P_PAN] == 63);
     mod_end(t);
     slot(t, 1, MS_OFF, MD_OFF, 0);
+    slot(t, 0, MS_MODW, MD_SPRD, 32);                   /* (Phreak-o-Mat: SPRD, per block) */
+    t->p[P_SPRD] = 10;
+    mod_begin(t);
+    check("MODW -> SPRD +32: half the range up (10 + 63), restored after", t->p[P_SPRD] == 73);
+    mod_end(t);
+    check("SPRD restored after the block", t->p[P_SPRD] == 10);
+    t->p[P_SPRD] = 0;
     slot(t, 0, MS_AT, MD_REV, -64);
     t->at = 127;
     t->p[P_REV] = 50;
